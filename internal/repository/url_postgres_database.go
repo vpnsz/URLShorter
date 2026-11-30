@@ -8,13 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"time"
 
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/pgx"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
-	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -25,9 +25,10 @@ const (
 )
 
 const (
-	insertURLQuery      string = "INSERT INTO urls(uuid, url, short_url) VALUES ($1, $2, $3)"
-	selectURLQuery      string = "SELECT url FROM urls WHERE short_url=$1 LIMIT 1"
-	selectShortURLQuery string = "SELECT short_url FROM urls WHERE url=$1 LIMIT 1"
+	insertURLQuery          string = "INSERT INTO urls(uuid, url, short_url) VALUES ($1, $2, $3)"
+	selectURLQuery          string = "SELECT url FROM urls WHERE short_url=$1 LIMIT 1"
+	selectShortURLQuery     string = "SELECT short_url FROM urls WHERE url=$1 LIMIT 1"
+	selectURLSByUserIDQuery string = "SELECT short_url, url FROM urls WHERE uuid=$1"
 )
 
 type URLPostgresDatabase struct {
@@ -76,7 +77,7 @@ func (d *URLPostgresDatabase) getTransaction(transaction TransactionType) *sql.T
 	return tx
 }
 
-func (d *URLPostgresDatabase) SaveURL(shortName, url string, transaction TransactionType) error {
+func (d *URLPostgresDatabase) SaveURL(userId, shortName, url string, transaction TransactionType) error {
 	tx := d.getTransaction(transaction)
 
 	ctx, cancel := context.WithTimeout(d.ctx, databaseInsertTimeout)
@@ -88,7 +89,7 @@ func (d *URLPostgresDatabase) SaveURL(shortName, url string, transaction Transac
 		return ErrSaveURL
 	}
 
-	_, err = tx.ExecContext(ctx, insertURLQuery, uuid.New().String(), url, shortName)
+	_, err = tx.ExecContext(ctx, insertURLQuery, userId, url, shortName)
 
 	if err != nil {
 		return err
@@ -96,7 +97,7 @@ func (d *URLPostgresDatabase) SaveURL(shortName, url string, transaction Transac
 	return nil
 }
 
-func (d *URLPostgresDatabase) UpSaveURL(shortName, url string, transaction TransactionType) (string, error) {
+func (d *URLPostgresDatabase) UpSaveURL(userId, shortName, url string, transaction TransactionType) (string, error) {
 	tx := d.getTransaction(transaction)
 
 	ctx, cancel := context.WithTimeout(d.ctx, databaseInsertTimeout)
@@ -113,7 +114,7 @@ func (d *URLPostgresDatabase) UpSaveURL(shortName, url string, transaction Trans
 		return "", ErrSaveURL
 	}
 
-	_, err = tx.ExecContext(ctx, insertURLQuery, uuid.New().String(), url, shortName)
+	_, err = tx.ExecContext(ctx, insertURLQuery, userId, url, shortName)
 	if err != nil {
 		return "", err
 	}
@@ -137,6 +138,26 @@ func (d *URLPostgresDatabase) GetURLByShortName(shortName string) (string, error
 		return "", ErrNoSuchShortName
 	}
 	return url, nil
+}
+
+func (d *URLPostgresDatabase) GetURLSByUserID(userID string, baseAddr string) ([]URLBatch, error) {
+	ctx, cancel := context.WithTimeout(d.ctx, databaseRequestTimeout)
+	defer cancel()
+	rows, err := d.db.QueryContext(ctx, selectURLSByUserIDQuery, userID)
+	if err != nil {
+		return nil, err
+	}
+	var shortName, originalURL string
+	result := make([]URLBatch, 0, 128)
+	for rows.Next() {
+		err := rows.Scan(&shortName, &originalURL)
+		if errors.Is(err, sql.ErrNoRows) {
+			return result, nil
+		}
+		shortURL, _ := url.JoinPath(baseAddr, shortName)
+		result = append(result, URLBatch{ShortURL: shortURL, OriginalURL: originalURL})
+	}
+	return result, nil
 }
 
 func (d *URLPostgresDatabase) SaveToStorage(conf *config.Config) error {

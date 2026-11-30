@@ -31,10 +31,10 @@ func getRandString(n int) string {
 	return result.String()
 }
 
-func SaveURL(attempts int, url string, storage repository.URLDatabaseDriver, tx repository.TransactionType) (string, error) {
+func SaveURL(attempts int, userId, url string, storage repository.URLDatabaseDriver, tx repository.TransactionType) (string, error) {
 	for i := 0; i < attempts; i++ {
 		shortName := getRandString(shortNameLen)
-		err := storage.SaveURL(shortName, url, tx)
+		err := storage.SaveURL(userId, shortName, url, tx)
 		if err == nil {
 			return shortName, nil
 		} else if errors.Is(err, repository.ErrSaveURL) {
@@ -46,10 +46,10 @@ func SaveURL(attempts int, url string, storage repository.URLDatabaseDriver, tx 
 	return "", repository.ErrSaveURL
 }
 
-func UpSaveURL(attempts int, url string, storage repository.URLDatabaseDriver, tx repository.TransactionType) (string, error) {
+func UpSaveURL(attempts int, userId, url string, storage repository.URLDatabaseDriver, tx repository.TransactionType) (string, error) {
 	for i := 0; i < attempts; i++ {
 		shortName := getRandString(shortNameLen)
-		oldShortName, err := storage.UpSaveURL(shortName, url, tx)
+		oldShortName, err := storage.UpSaveURL(userId, shortName, url, tx)
 		if err == nil {
 			if len(oldShortName) != 0 {
 				// short name already exist
@@ -65,7 +65,7 @@ func UpSaveURL(attempts int, url string, storage repository.URLDatabaseDriver, t
 	return "", repository.ErrSaveURL
 }
 
-func SaveURLBatch(attempts int, urlBatch []URLBatch, storage repository.URLDatabaseDriver, baseAddr string) ([]URLResultBatch, error) {
+func SaveURLBatch(attempts int, userId string, urlBatch []URLBatch, storage repository.URLDatabaseDriver, baseAddr string) ([]URLResultBatch, error) {
 	var result = make([]URLResultBatch, 0, cap(urlBatch))
 
 	tx, err := storage.BeginTransaction()
@@ -74,7 +74,7 @@ func SaveURLBatch(attempts int, urlBatch []URLBatch, storage repository.URLDatab
 	}
 
 	for _, batch := range urlBatch {
-		shortName, err := SaveURL(attempts, batch.OriginalURL, storage, tx)
+		shortName, err := SaveURL(attempts, userId, batch.OriginalURL, storage, tx)
 		if err != nil {
 			storage.RollbackTransaction(tx)
 			return nil, err

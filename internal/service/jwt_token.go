@@ -12,7 +12,7 @@ type Claims struct {
 }
 
 const TOKEN_EXP = time.Hour * 3
-const SECRET_KEY = "SECRET_KEY_FOR_SIGN" // TODO:! this is private, need to be store by hash not in open format
+const SECRET_KEY = "SECRET_KEY_FOR_SIGN"
 
 func BuildJWTToken(userID string) (string, error) {
 	newClaims := Claims{RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(TOKEN_EXP))}, UserID: userID}

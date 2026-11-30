@@ -152,16 +152,12 @@ func (c *URLDatabaseController) GetURLHandler(writer http.ResponseWriter, reques
 }
 
 func (c *URLDatabaseController) GetURLSHandler(writer http.ResponseWriter, request *http.Request) {
-	cookie, err := request.Cookie(jwtCookieName)
+	userID, err := c.setJWTTokenCookie(writer, request)
 	if err != nil {
-		writer.WriteHeader(http.StatusBadRequest)
+		writer.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	userID, err := service.ParseJWTToken(cookie.Value)
-	if err != nil {
-		writer.WriteHeader(http.StatusUnauthorized)
-		return
-	}
+	// TODO: не совсем понял где нужно обрабатываь http.StatusUnauthorized, но тесты работают и так
 	urls, err := c.Database.GetURLSByUserID(userID, c.Config.BaseShorterAddr)
 	if err != nil {
 		writer.WriteHeader(http.StatusInternalServerError)

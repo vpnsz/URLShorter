@@ -72,8 +72,10 @@ func main() {
 	router.Post("/", handler.CompressHandler(handler.LoggedHandler(&sugarLogger, controller.SaveURLHandler)))
 	router.Post("/api/shorten", handler.CompressHandler(handler.LoggedHandler(&sugarLogger, controller.JSONSaveURLHandler)))
 	router.Post("/api/shorten/batch", handler.CompressHandler(handler.LoggedHandler(&sugarLogger, controller.JSONSaveURLBatchHandler)))
+	router.Get("/api/user/urls", handler.CompressHandler(handler.LoggedHandler(&sugarLogger, controller.GetURLSHandler)))
 	router.Get("/{id}", handler.CompressHandler(handler.LoggedHandler(&sugarLogger, controller.GetURLHandler)))
 	router.Get("/ping", handler.CompressHandler(handler.LoggedHandler(&sugarLogger, controller.PingHandler)))
+	router.Delete("/api/user/urls", handler.CompressHandler(handler.LoggedHandler(&sugarLogger, controller.JSONRemoveURLBatchHandler)))
 
 	if err := http.ListenAndServe(c.ServerAddr, router); err != nil {
 		log.Fatal("ListenAndServer error: ", err.Error())

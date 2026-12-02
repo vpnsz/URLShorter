@@ -3,12 +3,11 @@ package repository
 import (
 	"encoding/json"
 	"log"
+	"net/url"
 	"os"
 	"sync"
 
 	"URLShorter/internal/config"
-
-	"github.com/google/uuid"
 )
 
 type urlJSONFormat struct {
@@ -28,29 +27,29 @@ func NewURLDatabase() *URLFileDatabase {
 	return &URLFileDatabase{shortMap: make(map[string]int), urlMap: make(map[string]int)}
 }
 
-func (d *URLFileDatabase) save(shortName, url string) error {
+func (d *URLFileDatabase) save(userId, shortName, url string) error {
 	if _, ok := d.shortMap[shortName]; ok {
 		return ErrSaveURL
 	}
-	d.urlStorage = append(d.urlStorage, urlJSONFormat{UUID: uuid.New().String(), ShortURL: shortName, OriginalURL: url})
+	d.urlStorage = append(d.urlStorage, urlJSONFormat{UUID: userId, ShortURL: shortName, OriginalURL: url})
 	d.shortMap[shortName] = len(d.urlStorage) - 1
 	d.urlMap[url] = len(d.urlStorage) - 1
 	return nil
 }
 
-func (d *URLFileDatabase) SaveURL(shortName, url string, transaction TransactionType) error {
+func (d *URLFileDatabase) SaveURL(userId, shortName, url string, transaction TransactionType) error {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
-	return d.save(shortName, url)
+	return d.save(userId, shortName, url)
 }
 
-func (d *URLFileDatabase) UpSaveURL(shortName, url string, transaction TransactionType) (string, error) {
+func (d *URLFileDatabase) UpSaveURL(userId, shortName, url string, transaction TransactionType) (string, error) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	if i, ok := d.urlMap[url]; ok {
 		return d.urlStorage[i].ShortURL, nil
 	}
-	return "", d.save(shortName, url)
+	return "", d.save(userId, shortName, url)
 }
 
 func (d *URLFileDatabase) GetURLByShortName(shortName string) (string, error) {
@@ -60,6 +59,24 @@ func (d *URLFileDatabase) GetURLByShortName(shortName string) (string, error) {
 		return d.urlStorage[i].OriginalURL, nil
 	}
 	return "", ErrNoSuchShortName
+}
+
+func (d *URLFileDatabase) GetURLSByUserID(userID string, baseAddr string) ([]URLBatch, error) {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	result := make([]URLBatch, 0, 128)
+	for _, u := range d.urlStorage {
+		if userID == u.UUID {
+			shortURL, _ := url.JoinPath(baseAddr, u.ShortURL)
+			result = append(result, URLBatch{ShortURL: shortURL, OriginalURL: u.OriginalURL})
+		}
+	}
+	return result, nil
+}
+
+func (d *URLFileDatabase) RemoveURLSByUserMap(userMap map[string][]string) error {
+	// TODO: Насколько я понял по таске это нужно реализовать только для Postgres базы данных
+	return nil
 }
 
 func (d *URLFileDatabase) SaveToStorage(conf *config.Config) error {

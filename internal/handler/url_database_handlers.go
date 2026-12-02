@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"sync"
 
 	"github.com/google/uuid"
 )
@@ -143,10 +144,16 @@ func (c *URLDatabaseController) GetURLHandler(writer http.ResponseWriter, reques
 		return
 	}
 	url, err := c.Database.GetURLByShortName(shortName)
+
 	if err != nil {
+		if errors.Is(err, repository.ErrURLMarkedAsRemove) {
+			writer.WriteHeader(http.StatusGone)
+			return
+		}
 		writer.WriteHeader(http.StatusBadRequest)
 		return
 	}
+
 	writer.Header().Add("Location", url)
 	writer.WriteHeader(http.StatusTemporaryRedirect)
 }
@@ -235,6 +242,51 @@ func (c *URLDatabaseController) JSONSaveURLBatchHandler(writer http.ResponseWrit
 	if err = json.NewEncoder(writer).Encode(resultBatches); err != nil {
 		log.Printf("Error: %s", err.Error())
 	}
+}
+
+// TODO: remove global, maybe in controller
+var deleteURLFanIn = service.NewDynamicFanIn(2048)
+var deleteURLFanInOnce sync.Once
+
+func (c *URLDatabaseController) JSONRemoveURLBatchHandler(writer http.ResponseWriter, request *http.Request) {
+	deleteURLFanInOnce.Do(func() {
+		deleteURLFanIn.RunWaiter(c.Database.RemoveURLSByUserMap)
+	})
+
+	userID, err := c.setJWTTokenCookie(writer, request)
+	if err != nil {
+		writer.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	decoder := json.NewDecoder(request.Body)
+	// read open bracket [
+	_, err = decoder.Token()
+	if err != nil {
+		writer.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	// read open bracket [
+
+	fanInChan, waiter := deleteURLFanIn.GetWriteChan()
+	defer waiter.Done()
+
+	for decoder.More() {
+		var shortName string
+		if err := decoder.Decode(&shortName); err != nil {
+			writer.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		fanInChan <- service.UserIDShortName{UserID: userID, ShortName: shortName}
+	}
+
+	// read close bracket ]
+	_, err = decoder.Token()
+	if err != nil {
+		writer.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	// read close bracket ]
+	writer.WriteHeader(http.StatusAccepted)
 }
 
 func (c *URLDatabaseController) PingHandler(writer http.ResponseWriter, request *http.Request) {

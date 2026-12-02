@@ -74,6 +74,11 @@ func (d *URLFileDatabase) GetURLSByUserID(userID string, baseAddr string) ([]URL
 	return result, nil
 }
 
+func (d *URLFileDatabase) RemoveURLSByUserMap(userMap map[string][]string) error {
+	// TODO: Насколько я понял по таске это нужно реализовать только для Postgres базы данных
+	return nil
+}
+
 func (d *URLFileDatabase) SaveToStorage(conf *config.Config) error {
 	json, err := json.MarshalIndent(d.urlStorage, "", " ")
 	if err != nil {

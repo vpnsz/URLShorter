@@ -16,6 +16,7 @@ import (
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/lib/pq"
 )
 
 const (
@@ -25,10 +26,13 @@ const (
 )
 
 const (
-	insertURLQuery          string = "INSERT INTO urls(uuid, url, short_url) VALUES ($1, $2, $3)"
-	selectURLQuery          string = "SELECT url FROM urls WHERE short_url=$1 LIMIT 1"
-	selectShortURLQuery     string = "SELECT short_url FROM urls WHERE url=$1 LIMIT 1"
-	selectURLSByUserIDQuery string = "SELECT short_url, url FROM urls WHERE uuid=$1"
+	insertURLQuery              string = "INSERT INTO urls(uuid, url, short_url) VALUES ($1, $2, $3)"
+	selectURLQuery              string = "SELECT url FROM urls WHERE short_url=$1 LIMIT 1"
+	selectURLAndRemoveFlagQuery string = "SELECT url, deleted_flag FROM urls WHERE short_url=$1 LIMIT 1"
+	selectShortURLQuery         string = "SELECT short_url FROM urls WHERE url=$1 LIMIT 1"
+	selectURLSByUserIDQuery     string = "SELECT short_url, url FROM urls WHERE uuid=$1"
+
+	updateURLSRemoveFlagByUserID string = "UPDATE urls SET deleted_flag=TRUE WHERE uuid=$1 AND short_url=ANY($2)"
 )
 
 type URLPostgresDatabase struct {
@@ -126,16 +130,21 @@ func (d *URLPostgresDatabase) GetURLByShortName(shortName string) (string, error
 	ctx, cancel := context.WithTimeout(d.ctx, databaseRequestTimeout)
 	defer cancel()
 
-	row := d.db.QueryRowContext(ctx, selectURLQuery, shortName)
+	row := d.db.QueryRowContext(ctx, selectURLAndRemoveFlagQuery, shortName)
 	err := row.Err()
 	if err != nil {
 		return "", err
 	}
 
 	var url string
-	err = row.Scan(&url)
+	var deletedFlag bool
+
+	err = row.Scan(&url, &deletedFlag)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNoSuchShortName
+	}
+	if deletedFlag {
+		return "", ErrURLMarkedAsRemove
 	}
 	return url, nil
 }
@@ -158,6 +167,32 @@ func (d *URLPostgresDatabase) GetURLSByUserID(userID string, baseAddr string) ([
 		result = append(result, URLBatch{ShortURL: shortURL, OriginalURL: originalURL})
 	}
 	return result, nil
+}
+
+func (d *URLPostgresDatabase) RemoveURLSByUserMap(userMap map[string][]string) error {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	for userID, shortNames := range userMap {
+		err = d.removeURLSByUserId(tx, userID, shortNames)
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	tx.Commit()
+	return nil
+}
+
+func (d *URLPostgresDatabase) removeURLSByUserId(tx *sql.Tx, userID string, shortNames []string) error {
+	ctx, cancel := context.WithTimeout(d.ctx, databaseRequestTimeout)
+	defer cancel()
+	_, err := tx.ExecContext(ctx, updateURLSRemoveFlagByUserID, userID, pq.Array(shortNames))
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (d *URLPostgresDatabase) SaveToStorage(conf *config.Config) error {
